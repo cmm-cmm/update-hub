@@ -6,6 +6,7 @@ import { displayCommand } from './process.js';
 import { matchGroup } from './policy.js';
 import { DetailView, InfoView, HistoryView, SettingsView, PhpSettingsView, CustomView, GroupView, ScheduleView, PlanView, WorkersView, DiagnosticsView, RepairView } from './views.js';
 import { ActionBar, type ActionButton } from './widgets.js';
+import { applicationVersion } from './application.js';
 
 const C = { cyan: '#67e8f9', purple: '#c4b5fd', green: '#86efac', yellow: '#fde68a', red: '#fda4af', muted: '#94a3b8', border: '#334155', white: '#e2e8f0' };
 const statuses: Record<Status, [string, string]> = {
@@ -250,8 +251,10 @@ export function App({ engine, onQuit, dryRun = false }: { engine: Engine; onQuit
   const fill = Math.round(percent * barWidth);
   const detailHeight = Math.max(1, Math.min(3, bodyHeight - 9));
   const commandHeight = Math.max(1, bodyHeight - 7 - detailHeight);
+  const versionLabel = `${engine.demo ? '● DEMO' : dryRun ? '◇ DRY RUN' : '● LIVE'}  v${applicationVersion}`;
+  const headerVersionWidth = Math.min(contentWidth, versionLabel.length + 1);
   return <Box flexDirection="column" width={width} height={height} paddingX={1} overflow="hidden">
-    <Box height={1} flexShrink={0}><Cell text="◈ CLI UPDATE HUB / terminal control center" width={contentWidth - 15} color={C.cyan} bold/><Cell text={engine.demo ? '● DEMO  v3.1' : dryRun ? '◇ DRY RUN' : '● LIVE  v3.1'} width={15} color={engine.demo ? C.yellow : C.green}/></Box>
+    <Box height={1} flexShrink={0}><Cell text="◈ CLI UPDATE HUB / terminal control center" width={contentWidth - headerVersionWidth} color={C.cyan} bold/><Cell text={versionLabel} width={headerVersionWidth} color={engine.demo || dryRun ? C.yellow : C.green}/></Box>
     <Line color={C.muted}>{process.platform.toUpperCase()} / {size.columns}×{size.rows} / {state.workers} workers / {state.paused ? 'PAUSED' : busy ? `${frames[tick % frames.length]} ${state.phase.toUpperCase()} · ${elapsed}s` : 'IDLE'} / {new Date().toLocaleTimeString('vi-VN')}</Line>
     {compact ? <Line color={C.purple}>{installed.length} installed · {checked} selected · {active.length}/{state.workers} workers · {state.completed} done · {failures} errors</Line> :
       <Box height={4} flexShrink={0} gap={1}><Metric title="INSTALLED" value={`${installed.length} tools`} color={C.cyan}/><Metric title="SELECTED" value={`${checked} tools`} color={C.yellow}/><Metric title="WORKERS" value={`${active.length}/${state.workers} active`} color={C.purple}/><Metric title="RESULT" value={`${state.completed} done · ${failures} err`} color={failures ? C.red : C.green}/></Box>}

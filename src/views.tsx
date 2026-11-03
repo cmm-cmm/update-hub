@@ -8,6 +8,7 @@ import { readToolLog, type HistoryEntry } from './store.js';
 import { policyFor, updateLevel } from './policy.js';
 import { ActionBar, StatCard, Panel, progressBar, palette, type ActionButton } from './widgets.js';
 import { redact } from './secrets.js';
+import { applicationVersion } from './application.js';
 
 const cyan = '#67e8f9', muted = '#94a3b8', yellow = '#fde68a', purple = '#c4b5fd';
 function Row({ children, color = '#e2e8f0' }: { children?: React.ReactNode; color?: string }) {
@@ -313,7 +314,7 @@ export function InfoView({ width, height, engine, tool, onBack, onDetails, onQui
       { heading: '03 / EXECUTION', text: `Resource lock: ${tool?.resource ?? 'riêng công cụ'}\nBefore: ${tool?.previous ?? tool?.current ?? '—'} → Target: ${tool?.target ?? tool?.latest ?? '—'}\nAttempts: ${tool?.attempts ?? 0} · Elapsed: ${tool?.elapsed?.toFixed(1) ?? '—'}s\nTrong danh sách: U cập nhật mục đang trỏ; A Update All.` },
     ],
     [
-      { heading: '01 / APPLICATION', text: `CLI Update Hub 3.1\nRuntime: Node ${process.versions.node} · ${process.platform}/${process.arch}\nMode: ${engine.demo ? 'DEMO' : 'LIVE'} · Phase: ${engine.state.phase}\nWorkers: ${engine.state.workers} · Installed: ${installed}` },
+      { heading: '01 / APPLICATION', text: `CLI Update Hub ${applicationVersion}\nRuntime: Node ${process.versions.node} · ${process.platform}/${process.arch}\nMode: ${engine.demo ? 'DEMO' : 'LIVE'} · Phase: ${engine.state.phase}\nWorkers: ${engine.state.workers} · Installed: ${installed}` },
       { heading: '02 / STORAGE', text: `Config: ${engine.options.configFile ?? 'Mặc định / trong bộ nhớ'}\nData: ${engine.options.store?.directory ?? 'Không lưu lịch sử'}\nLogs: ${engine.log.directory}` },
     ],
   ];

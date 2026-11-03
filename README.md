@@ -2,7 +2,7 @@
 
 TUI nhiều màu để kiểm tra và cập nhật công cụ CLI trên Windows. Tự quét khi khởi động, nhận diện nguồn cài, chạy nhiều tiến trình con cùng lúc, hiển thị log trực tiếp và lưu đầy đủ log ra đĩa.
 
-**Repository:** [cmm-cmm/updatehub](https://github.com/cmm-cmm/updatehub) · **Lệnh chạy:** `updatehub` · **Gói npm:** `cli-update-hub` · **Phiên bản:** `3.1.2`
+**Repository:** [cmm-cmm/updatehub](https://github.com/cmm-cmm/updatehub) · **Lệnh chạy:** `updatehub` · **Gói npm:** `cli-update-hub` · **Phiên bản:** `3.1.3`
 
 Xây bằng **TypeScript + React + Ink**, chạy trên **Node.js 22+**. Đã kiểm tra trên Windows với Node 26 và npm 12. Windows là nền tảng được hỗ trợ chính; npm/native có thể chạy trên hệ điều hành khác nhưng chưa kiểm thử.
 
@@ -64,12 +64,12 @@ Yêu cầu Node.js 22 trở lên. Trong thư mục dự án:
 
 ```powershell
 npm run package
-npm install -g ".\release\cli-update-hub-3.1.2.tgz"
+npm install -g ".\release\cli-update-hub-3.1.3.tgz"
 updatehub --version
 updatehub
 ```
 
-File `release/cli-update-hub-3.1.2.tgz` có thể chép sang máy khác và cài bằng cùng lệnh `npm install -g <đường-dẫn-file>`. npm tải dependencies khi cài; không cần TypeScript hay mã nguồn trên máy đích. Sau khi cài, dùng `updatehub --demo`, `updatehub --check`, `updatehub --help`; các cờ giống `npm start -- ...` bên dưới. Trên PowerShell có thể dùng `updatehub.cmd` nếu policy của máy chặn shim `.ps1`.
+File `release/cli-update-hub-3.1.3.tgz` có thể chép sang máy khác và cài bằng cùng lệnh `npm install -g <đường-dẫn-file>`. npm tải dependencies khi cài; không cần TypeScript hay mã nguồn trên máy đích. Sau khi cài, dùng `updatehub --demo`, `updatehub --check`, `updatehub --help`; các cờ giống `npm start -- ...` bên dưới. Trên PowerShell có thể dùng `updatehub.cmd` nếu policy của máy chặn shim `.ps1`.
 
 Gói chứa JavaScript đã build, cấu hình ví dụ và script thông báo/lịch chạy. Config, log, cache, lịch sử và dependencies trên máy phát triển được loại khỏi tarball. `prepack` tự build lại khi chạy `npm pack`; `npm run package` lưu tarball vào `release/`.
 

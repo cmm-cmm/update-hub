@@ -1,0 +1,26 @@
+{
+  "workers": 4,
+  "timeoutSeconds": 600,
+  "scanTimeoutSeconds": 45,
+  "includeNpm": true,
+  "ignoredNpm": [],
+  "disabledTools": [],
+  "customTools": [],
+  "providers": ["pnpm", "pipx", "uv", "dotnet", "cargo", "brew"],
+  "retries": 2,
+  "retryDelaySeconds": 2,
+  "cacheTtlSeconds": 900,
+  "cacheFallback": true,
+  "notify": false,
+  "sameMajor": false,
+  "updateLevel": "minor",
+  "logs": { "retentionDays": 14, "maxTotalMB": 200, "maxFileMB": 5, "rotations": 3 },
+  "php": { "enabled": false, "source": "portable", "executable": "C:\\php\\php.exe", "requiredExtensions": [], "extraFiles": [] },
+  "policies": {},
+  "groups": {
+    "AI CLI": ["claude", "codex", "copilot", "agy", "herdr", "npm:opencode-ai"],
+    "Git tools": ["git", "lazygit", "gh"],
+    "npm": ["npm:*", "pnpm:*"]
+  },
+  "schedule": { "enabled": false, "time": "09:00", "mode": "check" }
+}

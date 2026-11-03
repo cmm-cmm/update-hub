@@ -1,0 +1,49 @@
+{
+  "name": "cli-update-hub",
+  "version": "3.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "A colorful concurrent CLI updater for Windows terminals",
+  "type": "module",
+  "bin": {
+    "updatehub": "dist/cli.js"
+  },
+  "files": [
+    "dist/**/*.js",
+    "docs/runtime-management.md",
+    "scripts/notify.ps1",
+    "scripts/scheduler.ps1",
+    "scripts/scheduled-run.ps1",
+    "update-hub.config.example.json"
+  ],
+  "scripts": {
+    "dev": "tsx src/cli.tsx",
+    "start": "node dist/cli.js",
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
+    "package": "node scripts/package.mjs",
+    "check": "tsc --noEmit",
+    "preview": "tsx scripts/preview.tsx",
+    "test": "tsx --test test/*.test.ts test/*.test.tsx"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "cross-spawn": "^7.0.6",
+    "fflate": "^0.8.3",
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
+    "semver": "^7.7.3",
+    "wrap-ansi": "^10.0.2"
+  },
+  "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/semver": "^7.7.1",
+    "ink-testing-library": "^4.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}

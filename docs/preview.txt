@@ -1,0 +1,41 @@
+ ◈ CLI UPDATE HUB / terminal control center                                                                                ● DEMO  v3.0
+ WIN32 / 140×42 / 4 workers / IDLE / 10:46:08
+ ╭────────────────────────────────╮ ╭───────────────────────────────╮ ╭────────────────────────────────╮ ╭───────────────────────────────╮
+ │ INSTALLED                      │ │ SELECTED                      │ │ WORKERS                        │ │ RESULT                        │
+ │ 12 tools                       │ │ 10 tools                      │ │ 0/4 active                     │ │ 0 done · 0 err                │
+ ╰────────────────────────────────╯ ╰───────────────────────────────╯ ╰────────────────────────────────╯ ╰───────────────────────────────╯
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────╮ ╭──────────────────────────────╮
+ │ 01 / INSTALLED TOOLS  1/12 · Z installed only                                                        │ │ DETAILS                      │
+ │ / tìm: tên, nguồn cài… · V all · g all · O default                                                   │ │ Claude Code                  │
+ │     PACKAGE                                INSTALLED       LATEST          SOURCE     STATUS         │ │ CLI / native                 │
+ │ › ● Claude Code                            2.1.4           2.1.8           native     ↑ AVAILABLE    │ │ ↑ AVAILABLE                  │
+ │   ● Codex CLI                              0.110.0         0.112.0         npm        ↑ AVAILABLE    │ │ Dữ liệu mô phỏng • không đại │
+ │   ● GitHub Copilot                         1.0.60          1.0.91          winget     ↑ AVAILABLE    │ │  diện phiên bản thực tế.     │
+ │   ● Antigravity CLI                        1.3.1           1.4.4           native     ↑ AVAILABLE    │ │                              │
+ │   ● Herdr                                  0.9.4           0.9.5           native     ↑ AVAILABLE    │ │ COMMAND                      │
+ │   ● Lazygit                                0.60.0          0.61.0          winget     ↑ AVAILABLE    │ │ claude update                │
+ │   ○ Git                                    2.56.0          2.56.0          winget     ✓ CURRENT      │ │                              │
+ │   ● npm / typescript                       5.8.2           5.9.3           npm        ↑ AVAILABLE    │ │                              │
+ │   ○ npm / pnpm                             10.0.0          10.0.0          npm        ✓ CURRENT      │ │                              │
+ │ 1–9 / 12 · ↑↓ cuộn · ◇ updater tự kiểm tra                                                           │ │                              │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯ ╰──────────────────────────────╯
+ DEMO • dữ liệu mô phỏng; không chạy lệnh cập nhật.
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 0/0 tasks 0%
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ 02 / WORKERS  0 active · 0 queued · W controls                                                                                        │
+ │ W01 · Chờ tác vụ                                          IDLE  0s W02 · Chờ tác vụ                                          IDLE  0s │
+ │ 0 tác vụ hoàn tất                                                  0 tác vụ hoàn tất                                                  │
+ │ W03 · Chờ tác vụ                                          IDLE  0s W04 · Chờ tác vụ                                          IDLE  0s │
+ │ 0 tác vụ hoàn tất                                                  0 tác vụ hoàn tất                                                  │
+ │                                                                                                                                       │
+ │                                                                                                                                       │
+ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ 03 / LIVE LOG all tools · following · F filter                                                                                        │
+ │ 03:46:08 system Bắt đầu quét; các lệnh quét không cập nhật phần mềm.                                                                  │
+ │ 03:46:08 system Demo: 7 CLI và 5 gói npm global. Space chọn, U cập nhật mô phỏng.                                                     │
+ │                                                                                                                                       │
+ │                                                                                                                                       │
+ ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ LOGS D:\03 Project_demo\Auto Update Tool\logs\2026-11-03T03-46-08-040Z-ae4ddf
+ [U Update] [A Update All] [I Info] [W Jobs] [E Fix] [Q Exit]

@@ -6,6 +6,7 @@ import type { PhpBuild, PhpConfig, PhpRuntime, Runner, Tool } from './types.js';
 import { Journal, type Transaction, type Step } from './journal.js';
 import { atomicJson } from './config.js';
 import { delay } from './retry.js';
+import { loadedPhpIni } from './php-location.js';
 
 export const phpMetadataUrl = 'https://downloads.php.net/~windows/releases/releases.json';
 const releaseRoot = 'https://downloads.php.net/~windows/releases/';
@@ -75,8 +76,8 @@ function assertPortable(profile: PhpConfig): { executable: string; directory: st
 export function selectPhpRelease(input: unknown, build: PhpBuild): { version: string; archive: NonNullable<PhpRuntime['archive']> } {
   const branch = build.version.split('.').slice(0, 2).join('.');
   const row = (input as Record<string, Record<string, unknown>>)?.[branch];
-  const compiler = build.extensionBuild.match(/,V[CS](\d+)$/i)?.[1];
-  const variant = `${build.threadSafety === 'enabled' ? 'ts' : 'nts'}-vs${compiler}-${build.architecture.toLowerCase()}`;
+  const compiler = build.extensionBuild.match(/,(V[CS]\d+)$/i)?.[1]?.toLowerCase();
+  const variant = `${build.threadSafety === 'enabled' ? 'ts' : 'nts'}-${compiler}-${build.architecture.toLowerCase()}`;
   const zip = (row?.[variant] as { zip?: { path: string; sha256: string } })?.zip;
   const packageVersion = String(row?.version ?? '');
   if (!new RegExp(`^${branch.replace('.', '\\.')}\\.\\d+(?:-\\d+)?$`).test(packageVersion) || !zip || !/^[a-f\d]{64}$/i.test(zip.sha256) || !/^php-[\w.-]+\.zip$/.test(zip.path) || !zip.path.startsWith(`php-${packageVersion}-`)) throw new Error(`Không có release chính thức cùng nhánh/build ${branch} / ${variant}.`);
@@ -88,8 +89,10 @@ export async function discoverPhp(profile: PhpConfig | undefined, runner: Runner
     current: '—', latest: '—', manager: 'php-portable', resource: `php:${resolve(profile.executable).toLowerCase()}`, status: 'checking', detail: '', selected: false, versionCommand: [profile.executable, '-n', '-v'] };
   if (!existsSync(profile.executable)) { tool.status = 'missing'; tool.detail = 'Không tìm thấy PHP tại đường dẫn đã cấu hình; không tìm hoặc cập nhật PHP khác.'; return tool; }
   try {
-    const paths = assertPortable(profile), build = await buildAt(paths.executable, runner, signal);
+    const build = await buildAt(profile.executable, runner, signal);
     tool.current = build.version;
+    const ini = profile.ini ?? await loadedPhpIni(profile.executable, runner, signal);
+    const paths = assertPortable({ ...profile, ini });
     const probe = await probePhp(paths.executable, paths.ini, runner, signal, true);
     const extensionDirectory = resolve(paths.directory, probe.extdir);
     inside(paths.directory, join(extensionDirectory, '_probe'));
@@ -227,11 +230,11 @@ export async function restorePhp(tx: Transaction, profile: PhpConfig, journal: J
 export async function updatePhp(tool: Tool, ctx: PhpUpdateContext): Promise<void> {
   const { profile, tx, journal, runner, signal } = ctx;
   const runtime = tool.php; if (!runtime?.archive || !tool.target) throw new Error('Thiếu metadata PHP; quét lại.');
-  const original = assertPortable(profile);
+  const original = assertPortable({ ...profile, ini: profile.ini ?? runtime.ini });
   if (!samePath(original.executable, runtime.executable) || !samePath(original.ini, runtime.ini)) throw new Error('Profile PHP đã thay đổi; quét lại.');
   const expectedRelease = selectPhpRelease({ [runtime.build.version.split('.').slice(0, 2).join('.')]: {
     version: runtime.archive.packageVersion,
-    [`${runtime.build.threadSafety === 'enabled' ? 'ts' : 'nts'}-vs${runtime.build.extensionBuild.match(/,V[CS](\d+)$/i)?.[1]}-${runtime.build.architecture.toLowerCase()}`]: { zip: { path: runtime.archive.url.slice(releaseRoot.length), sha256: runtime.archive.sha256 } },
+    [`${runtime.build.threadSafety === 'enabled' ? 'ts' : 'nts'}-${runtime.build.extensionBuild.match(/,(V[CS]\d+)$/i)?.[1]?.toLowerCase()}-${runtime.build.architecture.toLowerCase()}`]: { zip: { path: runtime.archive.url.slice(releaseRoot.length), sha256: runtime.archive.sha256 } },
   } }, runtime.build);
   if (expectedRelease.version !== tool.target || expectedRelease.archive.url !== runtime.archive.url) throw new Error('Đích PHP không thuộc patch profile hiện tại.');
   const check = (step: Step, detail: string) => { signal.throwIfAborted(); journal.step(tx, step, detail); ctx.step(step, detail); };

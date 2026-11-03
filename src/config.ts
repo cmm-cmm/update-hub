@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, mkdirSync, renameSync, writeFileSync, openSync, closeSync, fsyncSync } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import semver from 'semver';
+import { normalizePhpPath } from './php-location.js';
 import { randomUUID } from 'node:crypto';
 import type { Config } from './types.js';
 
@@ -33,6 +34,9 @@ export function loadConfig(file: string, required = false): Config {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Cấu hình phải là JSON object.');
   const c = { ...freshConfig(), ...input } as Config;
   c.logs = { ...defaults.logs, ...c.logs };
+  if (c.php && typeof c.php.executable === 'string') {
+    c.php = { ...c.php, executable: normalizePhpPath(c.php.executable), ...(typeof c.php.ini === 'string' ? { ini: normalizePhpPath(c.php.ini, process.env, 'php.ini') } : {}) };
+  }
   return validateConfig(c);
 }
 export function validateConfig(c: Config): Config {

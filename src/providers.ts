@@ -1,6 +1,7 @@
 import type { Command, Config, ProviderId, Runner, Tool, RunOptions } from './types.js';
 import { pool } from './pool.js';
 import semver from 'semver';
+import { isApplicationPackage } from './application.js';
 
 export interface InstalledPackage { name: string; version: string; command?: string; managed?: string; kind?: 'formula' | 'cask'; versions?: string[] }
 export const inventoryCommands: Record<ProviderId, Command> = {
@@ -94,6 +95,7 @@ export async function discoverProviders(ctx: ProviderContext): Promise<Tool[]> {
       const packages = parseInventory(provider, await execute(inventoryCommands[provider]));
       const jobs: Tool[] = [];
       for (const pkg of packages) {
+        if (provider === 'pnpm' && isApplicationPackage(pkg.name)) continue;
         // Old standalone installs can leave @pnpm/exe in inventory after self-update.
         if (provider === 'pnpm' && pkg.name === '@pnpm/exe' && packages.some(p => p.name === 'pnpm')) continue;
         const id = `${provider}:${pkg.name}`;

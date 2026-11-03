@@ -1,3 +1,4 @@
+import { isApplicationTool } from './application.js';
 export type Command = [string, ...string[]];
 export type Status = 'checking' | 'outdated' | 'current' | 'ready' | 'missing' | 'managed' | 'held' | 'error' | 'queued' | 'waiting' | 'updating' | 'updated' | 'rolled-back' | 'cancelled' | 'dry-run';
 export type ProviderId = 'pnpm' | 'pipx' | 'uv' | 'dotnet' | 'cargo' | 'brew';
@@ -116,4 +117,4 @@ export interface LogEntry { time: string; tool: string; level: 'info' | 'stdout'
 export interface RunResult { code: number; stdout: string; stderr: string; cancelled: boolean; timedOut: boolean }
 export interface RunOptions { signal?: AbortSignal; timeoutMs?: number; onLine?: (line: string, stream: 'stdout' | 'stderr') => void; env?: Record<string, string | undefined>; cwd?: string }
 export type Runner = (command: Command, options?: RunOptions) => Promise<RunResult>;
-export const canUpdate = (tool: Tool) => Boolean(tool.update) && ['outdated', 'ready', 'error', 'cancelled', 'dry-run'].includes(tool.status);
+export const canUpdate = (tool: Tool) => !isApplicationTool(tool) && Boolean(tool.update) && ['outdated', 'ready', 'error', 'cancelled', 'dry-run'].includes(tool.status);

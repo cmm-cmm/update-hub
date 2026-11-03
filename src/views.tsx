@@ -105,7 +105,7 @@ export function HistoryView({ width, height, engine, onBack }: Base) {
   </Screen>;
 }
 
-export function SettingsView({ width, height, engine, onBack }: Base) {
+export function SettingsView({ width, height, engine, onBack, onPhp }: Base & { onPhp?: () => void }) {
   const [draft, setDraft] = useState(() => structuredClone(engine.config));
   const [cursor, setCursor] = useState(0);
   const [message, setMessage] = useState('');
@@ -113,6 +113,7 @@ export function SettingsView({ width, height, engine, onBack }: Base) {
   const labels = [`Workers: ${draft.workers}`, `Retry network failures: ${draft.retries}`, `Retry delay: ${draft.retryDelaySeconds}s`, `Desktop notifications: ${draft.notify ? 'ON' : 'OFF'}`, `Same-major policy by default: ${draft.sameMajor ? 'ON' : 'OFF'}`, `Metadata cache TTL: ${draft.cacheTtlSeconds}s`, `Use stale cache on network errors: ${draft.cacheFallback ? 'ON' : 'OFF'}`, `Default update level: ${draft.updateLevel ?? 'major'} (PHP: patch)`, `Keep logs: ${draft.logs.retentionDays} days`, `Log storage target: ${draft.logs.maxTotalMB} MB`, ...providers.map(p => `${draft.providers.includes(p) ? '[x]' : '[ ]'} ${p}`)];
   useInput((input, key) => {
     if (key.escape) { onBack(); return; }
+    if (input.toLowerCase() === 'p') { onPhp?.(); return; }
     if (key.upArrow) setCursor(c => Math.max(0, c - 1));
     if (key.downArrow) setCursor(c => Math.min(labels.length - 1, c + 1));
     if (key.leftArrow || key.rightArrow || input === ' ') {
@@ -138,10 +139,65 @@ export function SettingsView({ width, height, engine, onBack }: Base) {
       catch (e) { setMessage(String(e)); }
     }
   });
-  return <Screen width={width} height={height} title="SETTINGS / CÀI ĐẶT" footer="↑↓ chọn · ←→ / Space đổi · Enter lưu · Esc hủy">
+  return <Screen width={width} height={height} title="SETTINGS / CÀI ĐẶT" footer="↑↓ chọn · ←→ đổi · Enter lưu · P cấu hình PHP · Esc hủy">
     <Row color={muted}>Cấu hình/lịch sử dùng chung; PHP chỉ quản lý executable đã ghim.</Row>
     {labels.map((label, i) => <Row key={i} color={i === cursor ? cyan : muted}>{i === cursor ? '›' : ' '} {label}</Row>)}
     <Row color={yellow}>{message || 'Nguồn/policy mới có hiệu lực sau khi nhấn R để quét lại.'}</Row>
+  </Screen>;
+}
+
+export function PhpSettingsView({ width, height, engine, onBack, onQuit = onBack }: Base) {
+  const [executable, setExecutable] = useState(engine.config.php?.executable ?? 'auto');
+  const [ini, setIni] = useState(engine.config.php?.ini ?? '');
+  const [field, setField] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const actions: ActionButton[] = [
+    { key: 'A', label: 'Auto PATH', run: () => { setExecutable('auto'); setIni(''); setField(0); } },
+    { key: 'Enter', label: 'Save', color: palette.green, run: () => save(true) },
+    ...(engine.config.php ? [{ key: 'D', label: 'Disable', color: yellow, run: () => save(false) }] : []),
+    { key: 'Esc', label: 'Back', color: purple, run: onBack },
+    { key: 'Q', label: 'Exit', color: palette.red, run: onQuit },
+  ];
+  const save = (enabled: boolean) => {
+    if (saving) return;
+    setSaving(true); setMessage('Đang nhận diện và ghim đúng một môi trường PHP…');
+    void engine.configurePhp(executable, ini, enabled).then(onBack).catch(error => { setSaving(false); setMessage(String(error)); });
+  };
+  useInput((input, key) => {
+    if (key.ctrl && input === 'c') { engine.cancel(); return; }
+    if (key.ctrl && input === 'q') { onQuit(); return; }
+    if (saving) return;
+    if (key.escape) { onBack(); return; }
+    if (key.tab || key.downArrow) { setField(n => (n + 1) % (actions.length + 2)); return; }
+    if (key.upArrow) { setField(n => (n + actions.length + 1) % (actions.length + 2)); return; }
+    if (key.ctrl && input === 'a') { actions[0].run(); return; }
+    if (key.return) { if (field < 2) save(true); else actions[field - 2].run(); return; }
+    if (field >= 2) {
+      if (key.leftArrow || key.rightArrow) setField(n => 2 + (n - 2 + (key.leftArrow ? actions.length - 1 : 1)) % actions.length);
+      return;
+    }
+    const edit = field === 0 ? setExecutable : setIni;
+    if (key.backspace || key.delete) edit(value => value.slice(0, -1));
+    else if (input && !key.ctrl && !key.meta) edit(value => (value + input).slice(0, 2000));
+  });
+  return <Screen width={width} height={height} title="PHP ENVIRONMENT / CẤU HÌNH" footer="Tab / ↑↓ chọn · Ctrl+A Auto PATH · Enter lưu · Esc về">
+    <Row color={cyan}>Chỉ ghim một executable; không cập nhật PHP khác.</Row>
+    <Row color={muted}>auto = PHP đang ưu tiên trong PATH; cũng nhận thư mục/php.exe.</Row>
+    <Row/>
+    <Row color={field === 0 ? cyan : purple}>1 / PHP executable hoặc auto</Row>
+    <Row>{executable.slice(-(width - 5))}{field === 0 ? '▏' : ''}</Row>
+    <Row/>
+    <Row color={field === 1 ? cyan : purple}>2 / php.ini (để trống: nhận diện INI đang nạp)</Row>
+    <Row>{ini.slice(-(width - 5)) || '—'}{field === 1 ? '▏' : ''}</Row>
+    <Row/>
+    <Row color={yellow}>{engine.config.php?.enabled === false ? 'Profile hiện đang tắt.' : engine.config.php ? 'Đã có profile; chỉ thay đổi khi lưu ở màn hình này.' : 'Chưa có profile; có thể chọn PHP từ PATH.'}</Row>
+    <Row color={muted}>Nhận đường dẫn có dấu cách, dấu nháy và %PHP_HOME%.</Row>
+    <Row color={muted}>Lưu cấu hình không nâng cấp PHP.</Row>
+    <Row/>
+    <Row color={yellow}>{saving ? 'Đang kiểm tra executable / INI và quét lại…' : message}</Row>
+    <Row/>
+    <ActionBar actions={actions} active={field >= 2 ? field - 2 : -1}/>
   </Screen>;
 }
 

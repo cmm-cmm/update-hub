@@ -5,6 +5,7 @@ import type { Command, Config, Runner, Tool } from './types.js';
 import { pool } from './pool.js';
 import { discoverProviders, fetchJson, type JsonFetcher } from './providers.js';
 import { discoverPhp } from './php.js';
+import { isApplicationPackage } from './application.js';
 
 interface Builtin { id: string; name: string; npm?: string; winget?: string; native?: Command }
 export const builtins: Builtin[] = [
@@ -194,7 +195,7 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
   await pool(jobs, config.workers, () => undefined, job => job(), signal);
   if (config.includeNpm && !signal.aborted) {
     for (const [name, installed] of Object.entries(npmPackages).sort(([a], [b]) => a.localeCompare(b))) {
-      if (consumed.has(name) || config.ignoredNpm.includes(name) || config.disabledTools.includes(`npm:${name}`)) continue;
+      if (isApplicationPackage(name) || consumed.has(name) || config.ignoredNpm.includes(name) || config.disabledTools.includes(`npm:${name}`)) continue;
       // Avoid a second npm row for a disabled built-in installed via npm.
       if (builtins.some(b => b.npm === name && config.disabledTools.includes(b.id))) continue;
       const t: Tool = { id: `npm:${name}`, name, packageName: name, group: 'NPM', current: installed.version ?? '?', latest: '—', manager: 'npm', status: 'checking', detail: name, selected: false, update: ['npm', 'install', '-g', `${name}@latest`], pinTemplate: ['npm', 'install', '-g', `${name}@{version}`], resource: 'npm' };

@@ -4,7 +4,7 @@ import type { Engine, State } from './engine.js';
 import type { Status, WorkerSlot, Tool, ListFilter, ListSort, PlanItem } from './types.js';
 import { displayCommand } from './process.js';
 import { matchGroup } from './policy.js';
-import { DetailView, InfoView, HistoryView, SettingsView, CustomView, GroupView, ScheduleView, PlanView, WorkersView, DiagnosticsView, RepairView } from './views.js';
+import { DetailView, InfoView, HistoryView, SettingsView, PhpSettingsView, CustomView, GroupView, ScheduleView, PlanView, WorkersView, DiagnosticsView, RepairView } from './views.js';
 import { ActionBar, type ActionButton } from './widgets.js';
 
 const C = { cyan: '#67e8f9', purple: '#c4b5fd', green: '#86efac', yellow: '#fde68a', red: '#fda4af', muted: '#94a3b8', border: '#334155', white: '#e2e8f0' };
@@ -63,7 +63,7 @@ export function App({ engine, onQuit, dryRun = false }: { engine: Engine; onQuit
   const [filterLogs, setFilterLogs] = useState(false);
   const [logOffset, setLogOffset] = useState(0);
   const [workerPage, setWorkerPage] = useState(0);
-  const [view, setView] = useState<'dashboard' | 'detail' | 'info' | 'history' | 'settings' | 'custom' | 'group' | 'schedule' | 'plan' | 'workers' | 'diagnostics' | 'repair'>('dashboard');
+  const [view, setView] = useState<'dashboard' | 'detail' | 'info' | 'history' | 'settings' | 'php' | 'custom' | 'group' | 'schedule' | 'plan' | 'workers' | 'diagnostics' | 'repair'>('dashboard');
   const [detailTool, setDetailTool] = useState<Tool>();
   const [plan, setPlan] = useState<PlanItem[]>([]);
   const [repairId, setRepairId] = useState<string>();
@@ -234,7 +234,8 @@ export function App({ engine, onQuit, dryRun = false }: { engine: Engine; onQuit
   if (view === 'detail' && detailTool) return <DetailView {...base} tool={state.tools.find(t => t.id === detailTool.id) ?? detailTool} directory={engine.log.directory} onInfo={() => setView('info')} onRollback={() => openRollback(detailTool.id)} onRepair={() => { setRepairId(detailTool.id); setView('repair'); }} onDiagnose={() => { setDiagnosticId(detailTool.id); setView('diagnostics'); }}/>;
   if (view === 'info') return <InfoView {...base} tool={state.tools.find(t => t.id === detailTool?.id) ?? detailTool} onDetails={() => { if (detailTool) setView('detail'); }}/>;
   if (view === 'history') return <HistoryView {...base}/>;
-  if (view === 'settings') return <SettingsView {...base}/>;
+  if (view === 'settings') return <SettingsView {...base} onPhp={() => setView('php')}/>;
+  if (view === 'php') return <PhpSettingsView {...base}/>;
   if (view === 'custom') return <CustomView {...base}/>;
   if (view === 'group') return <GroupView {...base}/>;
   if (view === 'schedule') return <ScheduleView {...base}/>;

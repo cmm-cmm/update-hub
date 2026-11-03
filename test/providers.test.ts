@@ -45,3 +45,14 @@ test('registry errors leave an installed tool visible with error details and no 
     run: async () => ({ code: 0, stdout: inventory.uv, stderr: '', cancelled: false, timedOut: false }), json: async () => { throw new Error('HTTP 503'); }, log: () => {}, progress: () => {} });
   assert.equal(tools[0].status, 'error'); assert.equal(tools[0].selected, false); assert.match(tools[0].detail, /503/);
 });
+test('pnpm discovery excludes updatehub before metadata queries and incremental results', async () => {
+  const config = freshConfig(); config.providers = ['pnpm']; const snapshots: string[][] = [];
+  const tools = await discoverProviders({ config, signal: new AbortController().signal, find: () => '/fake/pnpm',
+    run: async command => {
+      if (command[1] === 'view') assert.notEqual(command[2], 'cli-update-hub');
+      return { code: 0, stdout: command[1] === 'list' ? JSON.stringify([{ dependencies: { 'cli-update-hub': { version: '3.1.0' }, 'test-cli': { version: '1.0.0' } } }]) : '"2.0.0"', stderr: '', cancelled: false, timedOut: false };
+    }, log: () => {}, progress: rows => snapshots.push(rows.map(row => row.id)),
+  });
+  assert.deepEqual(tools.map(t => t.id), ['pnpm:test-cli']); assert.equal(tools[0].status, 'outdated');
+  assert.ok(snapshots.every(rows => !rows.includes('pnpm:cli-update-hub')));
+});

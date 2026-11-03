@@ -1,7 +1,8 @@
 import { builtins } from './discovery.js';
 import type { Config, Tool } from './types.js';
+import { isApplicationTool } from './application.js';
 export function listSupported(installed: Tool[], config: Config, includeMissing = false): Tool[] {
-  const found = installed.filter(t => t.status !== 'missing');
+  const found = installed.filter(t => t.status !== 'missing' && !isApplicationTool(t));
   if (!includeMissing) return found;
   const result = [...found];
   const supported = [...builtins.filter(b => !config.customTools.some(c => c.id === b.id)).map(b => ({ id: b.id, name: b.name, command: b.id, group: 'CLI' as const })),

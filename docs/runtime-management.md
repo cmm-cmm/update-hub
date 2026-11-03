@@ -30,7 +30,12 @@ PHP dùng phiên bản runtime để xét nhánh; revision của gói Windows đ
 
 ## Chỉ một PHP đã cấu hình
 
+Từ 3.1.2, máy chưa có profile PHP sẽ dùng đúng mục PHP đầu tiên trong PATH khi quét. Ứng dụng đọc PHP_BINARY để phân giải shim/wrapper, lấy INI đang nạp bằng --ini và lưu profile tuyệt đối. Không dò/nâng cấp các PHP còn lại. Profile có sẵn hoặc enabled:false không bị tự thay bằng PATH mới. Nếu profile cũ trỏ tới đường dẫn không tồn tại, thông báo hướng dẫn cấu hình lại thay vì đổi sang PHP khác.
+
+Mở Settings bằng S rồi P để nhập auto, thư mục hoặc executable, chọn INI và bật lại/tắt profile. Ctrl+A chọn Auto PATH trong form; Enter nhận diện và lưu, không cập nhật PHP. Nhận đường dẫn có dấu cách, dấu nháy, ~ và biến môi trường kiểu %PHP_HOME%. Profile cũ không khai báo ini cũng được đọc INI thực tế thay vì giả định luôn nằm ngay cạnh php.exe.
+
 ```powershell
+updatehub --configure-php auto
 updatehub --configure-php C:\php\php.exe
 updatehub --plan
 updatehub
@@ -51,7 +56,7 @@ Lệnh cấu hình chỉ lưu đường dẫn, không cập nhật PHP. Từ đ�
 }
 ```
 
-Chỉ hỗ trợ PHP portable Windows chính thức, php.ini thực trong runtime, extension_dir là thư mục ext trong runtime. Không thay PHP do Herd/Laragon/FrankenPHP/Scoop/installer quản lý, junction/symlink, INI ngoài runtime hoặc INI scan bổ sung. Các trường hợp chưa hỗ trợ báo HELD kèm lý do. Python runtime, package và venv không bổ sung trong bản này; các provider pipx/uv có sẵn vẫn giữ hành vi cũ.
+Chỉ hỗ trợ cập nhật PHP portable Windows chính thức, php.ini thực trong runtime, extension_dir là thư mục ext trong runtime. PHP được nhận diện phiên bản trước khi kiểm tra điều kiện cập nhật: thiếu INI hoặc kiểu cài chưa hỗ trợ vẫn có dòng PHP cùng lý do HELD. Không thay PHP do Herd/Laragon/FrankenPHP/Scoop/installer quản lý, INI ngoài runtime hoặc INI scan bổ sung. Python runtime, package và venv không bổ sung trong bản này; các provider pipx/uv có sẵn vẫn giữ hành vi cũ.
 
 ### Luồng worker PHP
 

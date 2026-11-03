@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import React from 'react';
 import { parseArgs } from 'node:util';
-import { readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { render } from 'ink';
 import { loadConfig, saveConfig, validateConfig, atomicJson } from './config.js';
@@ -15,6 +14,10 @@ import type { ProviderId } from './types.js';
 import { displayCommand } from './process.js';
 import { applicationDirectory, migrateLegacy } from './paths.js';
 import { sanitized, redact } from './secrets.js';
+import { applicationVersion } from './application.js';
+import { locatePhp } from './php-location.js';
+import { run } from './process.js';
+import { findExecutable } from './discovery.js';
 
 const help = `CLI UPDATE HUB — TUI cập nhật CLI và npm global
 
@@ -41,6 +44,7 @@ const help = `CLI UPDATE HUB — TUI cập nhật CLI và npm global
   updatehub --same-major --yes    Giới hạn cùng major cho updater có pin
   updatehub --level patch --yes   Chỉ nâng patch, giữ nguyên major/minor
   updatehub --configure-php C:\\php\\php.exe  Ghim một PHP portable được quản lý
+  updatehub --configure-php auto   Ghim PHP đang ưu tiên trong PATH và INI đang nạp
   updatehub --transactions        Xem journal và các bước bị gián đoạn
   updatehub --recover <id|all>     Khôi phục PHP / kiểm tra lại updater bị gián đoạn
   updatehub --check --report report.json  Xuất báo cáo đã che thông tin nhạy cảm
@@ -93,7 +97,7 @@ async function main(): Promise<void> {
     refresh: { type: 'boolean' }, 'no-cache': { type: 'boolean' }, 'all-supported': { type: 'boolean' },
     level: { type: 'string' }, 'configure-php': { type: 'string' }, transactions: { type: 'boolean' }, recover: { type: 'string' }, report: { type: 'string' },
   } });
-  if (values.version) { console.log((JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version); return; }
+  if (values.version) { console.log(applicationVersion); return; }
   if (values.help) { console.log(help); return; }
   if (values.json && !values.check && !values.history && !values.plan && !values.diagnose && !values.rollback && !values.fix && !values['update-all'] && !values.transactions && !values.recover) throw new Error('--json cần đi kèm --check, --history, --plan, --diagnose, --rollback, --fix, --transactions, --recover hoặc --update-all.');
   if (values.resume && values.check) throw new Error('--resume không dùng cùng --check.');
@@ -108,11 +112,9 @@ async function main(): Promise<void> {
   const configFile = resolve(values.config ?? join(rootData, 'update-hub.config.json'));
   const config = loadConfig(configFile, Boolean(values.config));
   if (values['configure-php']) {
-    const executable = resolve(values['configure-php']);
-    if (!existsSync(executable)) throw new Error('Không tìm thấy php.exe đã chỉ định.');
-    config.php = { enabled: true, source: 'portable', executable };
+    config.php = await locatePhp(values['configure-php'], run, new AbortController().signal, findExecutable);
     validateConfig(config); saveConfig(configFile, config);
-    console.log(`Đã ghim PHP: ${executable}\nConfig: ${configFile}\nChưa cập nhật PHP; các bản PHP khác nằm ngoài phạm vi.`); return;
+    console.log(`Đã ghim PHP: ${config.php.executable}\nINI: ${config.php.ini ?? 'mặc định trong runtime'}\nConfig: ${configFile}\nChưa cập nhật PHP; các bản PHP khác nằm ngoài phạm vi.`); return;
   }
   const store = new Store(values.demo ? resolve(rootData, 'demo') : rootData, join(central, values.demo ? 'demo-locks' : 'locks'), values.demo ? join(rootData, 'demo', 'transactions') : join(central, 'transactions'));
   const preferences = store.preferences();
@@ -152,7 +154,7 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(result, null, 2)); return;
   }
   const log = new SessionLog(logRoot, config.logs);
-  const engine = new Engine(config, log, undefined, values.demo, { store, configFile: values.demo ? undefined : configFile, notify: notifyDesktop, cacheDisabled: values['no-cache'],
+  const engine = new Engine(config, log, undefined, values.demo, { store, configFile: values.demo ? undefined : configFile, notify: notifyDesktop, cacheDisabled: values['no-cache'], autoPhp: true,
     schedule: async schedule => {
       if (values.demo) throw new Error('Demo không thay đổi lịch chạy hệ thống.');
       const result = await scheduleAction(schedule.enabled ? 'install' : 'remove', schedulerContext, schedule);

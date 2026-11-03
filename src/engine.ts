@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { discover, compare, version, type DiscoveryContext } from './discovery.js';
+import { discover, compare, version, findExecutable, type DiscoveryContext } from './discovery.js';
 import { displayCommand, run } from './process.js';
 import { pool, PoolControl } from './pool.js';
 import { SessionLog } from './log.js';
@@ -22,6 +22,7 @@ import { LockBusy } from './locks.js';
 import { Journal, type Transaction, type Step } from './journal.js';
 import { updatePhp, restorePhp, type downloadPhp } from './php.js';
 import { sanitized, redact } from './secrets.js';
+import { locatePhp } from './php-location.js';
 
 const makeWorkers = (count: number): WorkerSlot[] => Array.from({ length: count }, (_, i) => ({
   id: i + 1, status: 'idle', stage: 'idle', name: '', elapsed: 0, completed: 0, lastLine: '',
@@ -49,6 +50,7 @@ export interface EngineOptions {
   find?: DiscoveryContext['find'];
   phpDownload?: typeof downloadPhp;
   json?: DiscoveryContext['json'];
+  autoPhp?: boolean;
 }
 export class Engine extends EventEmitter {
   state: State;
@@ -124,6 +126,25 @@ export class Engine extends EventEmitter {
     if (this.state.phase !== 'idle') return;
     const updated = { ...this.config, customTools: [...this.config.customTools.filter(t => t.id !== tool.id), tool] };
     validateConfig(updated); this.config.customTools = updated.customTools; this.saveConfiguration(); await this.scan();
+  }
+  async configurePhp(input: string, ini?: string, enabled = true): Promise<void> {
+    if (this.state.phase !== 'idle') throw new Error('Chờ tác vụ hiện tại kết thúc.');
+    if (this.demo) throw new Error('Demo không thay đổi PHP thật.');
+    if (!enabled) {
+      if (!this.config.php) throw new Error('Chưa có profile PHP để tắt.');
+      this.config.php = { ...this.config.php, enabled: false };
+    } else {
+      let profile: Config['php'];
+      await this.start(async signal => {
+        this.publish({ phase: 'scanning', message: 'Đang nhận diện executable và INI của PHP đã chọn…' });
+        profile = await locatePhp(input || 'auto', this.runner, signal, this.options.find ?? findExecutable, ini);
+      });
+      if (!profile || this.failed || this.lastCancelled || this.closing) throw new Error(this.state.message || 'Không nhận diện được PHP.');
+      const same = profile.executable.toLowerCase() === this.config.php?.executable.toLowerCase();
+      const next = { ...this.config, php: { ...(same ? this.config.php : {}), ...profile } };
+      validateConfig(next); this.config.php = next.php;
+    }
+    this.saveConfiguration(); await this.scan();
   }
   addGroup(name: string, ids: string[]): void {
     if (!name.trim() || name.trim() === 'all' || !ids.length) throw new Error('Nhóm cần tên khác all và ít nhất một công cụ đã chọn.');
@@ -473,10 +494,25 @@ export class Engine extends EventEmitter {
           if (result.info.source !== 'live') this.write('cache', `${url}: ${result.info.source} · ${result.info.checkedAt}`);
           return result.value;
         };
+        let phpIssue: Tool | undefined;
+        const find = this.options.find ?? findExecutable;
+        if (this.options.autoPhp && this.config.php === undefined && !this.config.disabledTools.includes('php') && !this.config.customTools.some(t => t.id === 'php') && find('php')) {
+          try {
+            const profile = await locatePhp('auto', trackedScan, signal, find);
+            validateConfig({ ...this.config, php: profile }); this.config.php = profile;
+            try { this.saveConfiguration(); } catch (error) { this.write('php', `Đã ghim trong phiên nhưng không lưu được profile: ${error}`, 'error'); }
+            this.write('php', `Đã ghim PHP đang ưu tiên trong PATH: ${profile.executable}${profile.ini ? `; INI: ${profile.ini}` : ''}. Các PHP khác nằm ngoài phạm vi.`);
+          } catch (error) {
+            if (!signal.aborted) phpIssue = { id: 'php', name: 'PHP / configured environment', group: 'CLI', path: find('php'), manager: 'php', current: '—', latest: '—', status: 'held', selected: false,
+              detail: `${error} Mở S → P để cấu hình PHP.` };
+          }
+        }
         const tools = await discover({ config: { ...this.config, workers: this.state.workers }, run: trackedScan, signal, find: this.options.find,
           json: cachedJson,
           progress: tools => this.publish({ tools: this.decorate(tools) }), log: (tool, message) => this.write(tool, message) });
+        if (phpIssue) tools.push(phpIssue);
         this.publish({ tools: this.decorate(tools), message: signal.aborted ? 'Đã hủy quét. Nhấn R để quét lại.' : 'Quét xong • Enter xem chi tiết • U cập nhật • H lịch sử.' });
+        if (tools.some(tool => tool.id === 'php' && tool.status === 'missing')) this.message('PHP đã ghim không tồn tại. S → P để cấu hình lại; không tự đổi sang PHP khác.');
         const interrupted = this.transactions().filter(tx => tx.status === 'running');
         if (interrupted.length) this.write('system', `${interrupted.length} transaction bị gián đoạn. Xem --transactions; dùng --recover <id> trước khi cập nhật cùng tài nguyên.`, 'error');
       }

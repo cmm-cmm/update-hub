@@ -47,6 +47,21 @@ test('absent builtins and custom CLIs never appear, including incremental scan r
   });
   assert.deepEqual(tools, []); assert.ok(snapshots.every(snapshot => snapshot.length === 0));
 });
+test('npm discovery skips updatehub before emitting rows or querying its registry, while keeping other global packages', async () => {
+  const calls: string[][] = [], snapshots: string[][] = [];
+  const tools = await discover({ config: { ...defaults, providers: [] }, signal: new AbortController().signal,
+    find: name => name === 'npm' ? 'C:\\global\\npm.cmd' : undefined,
+    run: async command => {
+      calls.push(command);
+      if (command[1] === 'view') assert.notEqual(command[2], 'cli-update-hub', 'Self registry must never be queried');
+      const stdout = command[1] === 'list' ? JSON.stringify({ dependencies: { 'cli-update-hub': { version: '3.1.0' }, pm2: { version: '6.0.0' } } }) : command[1] === 'prefix' ? 'C:\\global' : '"7.1.1"';
+      return { code: 0, stdout, stderr: '', cancelled: false, timedOut: false };
+    }, log: () => {}, progress: rows => snapshots.push(rows.map(row => row.id)),
+  });
+  assert.deepEqual(tools.map(t => t.id), ['npm:pm2']); assert.equal(tools[0].status, 'outdated');
+  assert.ok(snapshots.every(rows => !rows.includes('npm:cli-update-hub')));
+  assert.ok(!calls.some(command => command[1] === 'view' && command[2] === 'cli-update-hub'));
+});
 test('Antigravity reads official metadata and respects background-only updater builds', async () => {
   const tools = await discover({ config: { ...defaults, includeNpm: false },
     run: async cmd => ({ code: 0, stdout: cmd.includes('--help') ? 'Usage: agy [options]\n  --version  Print version' : 'agy 1.3.0', stderr: '', timedOut: false, cancelled: false }),

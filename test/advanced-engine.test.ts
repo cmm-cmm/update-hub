@@ -52,6 +52,15 @@ test('plan validation rejects changed commands, deselected rows never run, and p
     assert.match(ctx.engine.state.tools[0].detail, /đã đổi/);
   } finally { await ctx.clean(); }
 });
+test('direct update, Update All, retry and Fix never dispatch stale self rows', async () => {
+  let processes = 0; const ctx = setup(async () => { processes++; throw new Error('Self must not run'); });
+  try {
+    ctx.engine.state.tools = [{ ...packageTool('cli-update-hub'), status: 'error', detail: 'HTTP 404' }];
+    assert.deepEqual(ctx.engine.planAll(), []); assert.deepEqual(ctx.engine.repairPlan(), []);
+    await ctx.engine.updateTool('npm:cli-update-hub'); await ctx.engine.updateAll(); await ctx.engine.retryFailed();
+    assert.equal(processes, 0);
+  } finally { await ctx.clean(); }
+});
 test('rollback adapters include the manager-specific downgrade flags and reject unsupported native sources', () => {
   const t = packageTool(); t.manager = 'dotnet'; t.pinTemplate = ['dotnet', 'tool', 'update', '-g', 'demo', '--version', '{version}'];
   assert.ok(rollbackCommand(t, '1.0.0')?.includes('--allow-downgrade'));

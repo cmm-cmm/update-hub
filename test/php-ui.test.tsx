@@ -31,6 +31,8 @@ test('PHP extension/journal tabs and worker stages retain fixed bounds; Info rec
       await key('\u001b'); engine.state.workerSlots[0] = { ...engine.state.workerSlots[0], status: 'running', stage: 'migrate', name: 'Configured PHP', toolId: 'php', startedAt: Date.now(), lastLine: 'INI and extensions' };
       engine.message('test'); await key('w'); assert.match(ui.lastFrame()!, /MIGRATE/); assert.equal(ui.lastFrame()!.split('\n').length, rows - 1);
       await key('\u001b'); engine.state.workerSlots[0].status = 'idle';
+      await key('s'); await key('p'); assert.match(ui.lastFrame()!, /PHP ENVIRONMENT/); assert.match(ui.lastFrame()!, /Auto PATH/);
+      assert.equal(ui.lastFrame()!.split('\n').length, rows - 1); await key('\u001b');
     }
     await key('i'); await key('5'); await key('r'); assert.equal(store.journal.list().find(t => t.id === tx.id)?.status, 'recovered'); assert.equal(calls, 1);
     assert.doesNotMatch(ui.lastFrame()!, /R Recover/);

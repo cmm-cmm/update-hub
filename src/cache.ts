@@ -37,10 +37,15 @@ export class MetadataCache {
 }
 /** Include registry config content hashes, never store credentials as cache keys. */
 export function commandCacheKey(command: string[]): string {
+  return commandCacheKeys()(command);
+}
+/** Capture registry configuration once per scan rather than rereading it for each package. */
+export function commandCacheKeys(): (command: string[]) => string {
   const hash = createHash('sha256');
   for (const file of [join(process.cwd(), '.npmrc'), join(homedir(), '.npmrc'), join(process.cwd(), '.pnpmrc')]) {
     try { hash.update(file).update(readFileSync(file)); } catch {}
   }
   hash.update(process.env.npm_config_registry ?? '').update(process.env.NPM_CONFIG_REGISTRY ?? '').update(process.env.PATH ?? '');
-  return JSON.stringify({ command, cwd: process.cwd(), source: hash.digest('hex') });
+  const cwd = process.cwd(), source = hash.digest('hex');
+  return command => JSON.stringify({ command, cwd, source });
 }

@@ -1,6 +1,6 @@
 import { isApplicationTool } from './application.js';
 export type Command = [string, ...string[]];
-export type Status = 'checking' | 'outdated' | 'current' | 'ready' | 'missing' | 'managed' | 'held' | 'error' | 'queued' | 'waiting' | 'updating' | 'updated' | 'rolled-back' | 'cancelled' | 'dry-run';
+export type Status = 'checking' | 'outdated' | 'current' | 'ready' | 'missing' | 'managed' | 'held' | 'unavailable' | 'check-failed' | 'error' | 'queued' | 'waiting' | 'updating' | 'updated' | 'rolled-back' | 'cancelled' | 'dry-run';
 export type ProviderId = 'pnpm' | 'pipx' | 'uv' | 'dotnet' | 'cargo' | 'brew';
 export type ListFilter = 'all' | 'updates' | 'running' | 'errors' | 'selected';
 export type ListSort = 'default' | 'name' | 'status' | 'source' | 'priority';

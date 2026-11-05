@@ -169,13 +169,7 @@ async function main(): Promise<void> {
   const interrupt = () => { if (engine.state.phase !== 'idle') engine.cancel(); else void quit(); };
   process.on('SIGINT', interrupt);
   process.on('SIGTERM', quit);
-  let lastLog = '';
-  if (!tui && !values.json) engine.on('change', state => {
-    const entry = state.logs.at(-1);
-    if (!entry) return;
-    const identity = `${entry.time}:${entry.tool}:${entry.message}`;
-    if (identity !== lastLog) { lastLog = identity; console.log(`${entry.time.slice(11, 19)} [${entry.tool}] ${entry.message}`); }
-  });
+  if (!tui && !values.json) engine.on('log', entry => console.log(`${entry.time.slice(11, 19)} [${entry.tool}] ${entry.message}`));
   try {
     if (values.transactions) {
       if (values.json) console.log(JSON.stringify(sanitized(engine.transactions()), null, 2));
@@ -221,8 +215,8 @@ async function main(): Promise<void> {
       } else if (values.yes && !values.check && !closing && !engine.lastCancelled) await engine.update(values['dry-run']);
       else if (values.check && config.notify && !values.demo && !engine.lastCancelled) {
         const available = engine.state.tools.filter(t => t.status === 'outdated').length;
-        const errors = engine.state.tools.filter(t => t.status === 'error').length;
-        try { await notifyDesktop('CLI Update Hub', `${available} công cụ có bản mới · ${errors} lỗi kiểm tra. Native updater có thể cần kiểm tra riêng.`); }
+        const unchecked = engine.state.tools.filter(t => t.status === 'check-failed').length;
+        try { await notifyDesktop('CLI Update Hub', `${available} công cụ có bản mới · ${unchecked} chưa kiểm tra được. Native updater có thể cần kiểm tra riêng.`); }
         catch (e) { engine.write('notify', String(e), 'error'); }
       }
     }
@@ -239,6 +233,7 @@ async function main(): Promise<void> {
       }
     }
     if (engine.failed || engine.state.tools.some(t => t.status === 'error')) process.exitCode = 1;
+    if (values.check && engine.state.tools.some(t => t.status === 'check-failed')) process.exitCode = 1;
     if (engine.lastCancelled || engine.state.tools.some(t => t.status === 'cancelled')) process.exitCode = 130;
   } finally {
     await engine.close(); ui?.unmount();

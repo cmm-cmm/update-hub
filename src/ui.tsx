@@ -13,6 +13,7 @@ const statuses: Record<Status, [string, string]> = {
   checking: ['◌ CHECKING', C.cyan], outdated: ['↑ AVAILABLE', C.yellow], current: ['✓ CURRENT', C.green],
   ready: ['◇ CHECK+UPD', C.purple], missing: ['– MISSING', C.muted], managed: ['↗ MANAGED', C.muted],
   held: ['■ HELD', C.yellow],
+  unavailable: ['– UNAVAILABLE', C.muted], 'check-failed': ['⚠ CHECK LATER', C.yellow],
   error: ['✕ ERROR', C.red], queued: ['· QUEUED', C.muted], waiting: ['· WAITING', C.yellow],
   updating: ['◉ UPDATING', C.cyan], updated: ['✓ UPDATED', C.green], cancelled: ['■ STOPPED', C.yellow], 'dry-run': ['◇ DRY RUN', C.purple],
   'rolled-back': ['↶ RESTORED', C.green],

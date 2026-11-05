@@ -12,7 +12,7 @@ import { verifyInventory, fetchJson, registryUrl } from './providers.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { MetadataCache, commandCacheKey } from './cache.js';
+import { MetadataCache, commandCacheKeys } from './cache.js';
 import { createPlan, rollbackCommand, planSignature } from './plan.js';
 import { diagnoseTool } from './diagnostics.js';
 import { listSupported } from './catalog.js';
@@ -23,6 +23,7 @@ import { Journal, type Transaction, type Step } from './journal.js';
 import { updatePhp, restorePhp, type downloadPhp } from './php.js';
 import { sanitized, redact } from './secrets.js';
 import { locatePhp } from './php-location.js';
+import { unavailableMetadata, parseNpmLatest, UpdateUnavailable } from './update-availability.js';
 
 const makeWorkers = (count: number): WorkerSlot[] => Array.from({ length: count }, (_, i) => ({
   id: i + 1, status: 'idle', stage: 'idle', name: '', elapsed: 0, completed: 0, lastLine: '',
@@ -66,6 +67,9 @@ export class Engine extends EventEmitter {
   private cache?: MetadataCache;
   private metadata = new Map<string, CacheInfo>();
   private journal: Journal;
+  private streamTimer?: ReturnType<typeof setTimeout>;
+  private pendingLogs: LogEntry[] = [];
+  private pendingScanTools?: Tool[];
   get failed(): boolean { return this.fatal; }
   constructor(readonly config: Config, readonly log: SessionLog, readonly runner: Runner = run, readonly demo = false, readonly options: EngineOptions = {}) {
     super();
@@ -76,11 +80,18 @@ export class Engine extends EventEmitter {
     this.state = { tools: [], logs: [], phase: 'idle', message: 'Sẵn sàng', workers: config.workers, workerSlots: makeWorkers(config.workers), started: Date.now(), planned: 0, completed: 0, preferences: options.store?.preferences() ?? structuredClone(defaultPreferences), paused: false };
   }
   private publish(patch: Partial<State> = {}): void {
+    clearTimeout(this.streamTimer); this.streamTimer = undefined;
+    if (this.pendingLogs.length) { patch.logs = [...(patch.logs ?? this.state.logs), ...this.pendingLogs].slice(-1000); this.pendingLogs = []; }
+    if (this.pendingScanTools) { if (!patch.tools) patch.tools = this.decorate(this.pendingScanTools); this.pendingScanTools = undefined; }
     if (patch.message !== undefined) patch.message = redact(patch.message);
     this.state = { ...this.state, ...patch };
-    const resources = new Set(this.state.tools.filter(t => this.state.workerSlots.some(w => w.status === 'running' && w.toolId === t.id)).map(t => t.resource));
+    const active = new Set(this.state.workerSlots.filter(w => w.status === 'running').map(w => w.toolId));
+    const resources = new Set(this.state.tools.filter(t => active.has(t.id)).map(t => t.resource));
     for (const tool of this.state.tools) tool.waitingFor = tool.status === 'queued' && resources.has(tool.resource) ? tool.resource : undefined;
     this.emit('change', this.state);
+  }
+  private streamChanged(): void {
+    if (!this.streamTimer) { this.streamTimer = setTimeout(() => this.publish(), 67); this.streamTimer.unref(); }
   }
   message(message: string): void { this.publish({ message }); }
   updateSettings(patch: Partial<Pick<Config, 'workers' | 'retries' | 'retryDelaySeconds' | 'notify' | 'sameMajor' | 'providers' | 'cacheTtlSeconds' | 'cacheFallback' | 'updateLevel' | 'logs'>>): void {
@@ -280,7 +291,7 @@ export class Engine extends EventEmitter {
       if (item) { tool.update = item.command; tool.target = item.tool.target ?? (item.tool.latest === '—' ? undefined : item.tool.latest); tool.action = item.tool.action; tool.rollbackFrom = item.tool.rollbackFrom; tool.approvedCurrent = tool.current; tool.repair = item.repair; if (tool.action === 'rollback') tool.status = 'ready'; }
     }
     try { await this.update(dryRun); }
-    finally { for (const tool of this.state.tools) { const old = originals.get(tool.id); if (old) Object.assign(tool, old); } this.publish(); }
+    finally { for (const tool of this.state.tools) { const old = originals.get(tool.id); if (old) Object.assign(tool, old); if (['unavailable', 'check-failed'].includes(tool.status)) { tool.update = undefined; tool.unrestrictedUpdate = undefined; tool.target = undefined; } } this.publish(); }
   }
   async diagnose(id: string): Promise<DiagnosticReport | undefined> {
     if (this.state.phase !== 'idle') throw new Error('Dừng/chờ tác vụ cập nhật trước khi kiểm tra nguồn cài.');
@@ -360,7 +371,10 @@ export class Engine extends EventEmitter {
   }
   write(tool: string, message: string, level: LogEntry['level'] = 'info'): void {
     const entry = this.log.write(tool, level, message, this.activeHistory?.id);
-    this.publish({ logs: [...this.state.logs.slice(-999), entry] });
+    this.pendingLogs.push(entry);
+    if (this.pendingLogs.length > 2000) this.pendingLogs = this.pendingLogs.slice(-1000);
+    this.emit('log', entry);
+    if (level === 'error') this.publish(); else this.streamChanged();
   }
   setWorkers(delta: number): void {
     const workers = Math.max(1, Math.min(16, this.state.workers + delta));
@@ -389,7 +403,7 @@ export class Engine extends EventEmitter {
     slot.lastLine = redact(line);
     const match = line.match(/(?:^|\s|\[)(\d{1,3}(?:\.\d+)?)\s*%/);
     if (match && Number(match[1]) <= 100) slot.progress = Number(match[1]);
-    this.publish();
+    this.streamChanged();
   }
   private releaseWorker(slot: WorkerSlot, status: WorkerSlot['status']): void {
     slot.elapsed = (Date.now() - (slot.startedAt ?? Date.now())) / 1000;
@@ -446,6 +460,8 @@ export class Engine extends EventEmitter {
         this.publish({ tools: this.decorate(demoTools()), message: 'DEMO • dữ liệu mô phỏng; không chạy lệnh cập nhật.' });
         this.write('system', 'Demo: 7 CLI và 5 gói npm global. Space chọn, U cập nhật mô phỏng.');
       } else {
+        const cacheKey = commandCacheKeys();
+        const scanRequests = new Map<string, Promise<Awaited<ReturnType<Runner>>>>();
         const trackedScan: Runner = async (command, options = {}) => {
           const metadata = ['npm', 'pnpm'].includes(command[0]) && command[1] === 'view';
           const key = `${command[0]}:${command[2]}`;
@@ -454,35 +470,63 @@ export class Engine extends EventEmitter {
           const slot = await this.acquireWorker(command[0], name, 'checking', signal);
           if (!slot) return { code: -1, stdout: '', stderr: '', cancelled: true, timedOut: false };
           const task = new AbortController(); this.taskControllers.set(slot.id, task);
-          let status: WorkerSlot['status'] = 'error';
+          let status: WorkerSlot['status'] = 'done';
           try {
             const result = await this.runner(command, { ...options, signal: AbortSignal.any([signal, task.signal]), onLine: (line, stream) => { this.workerLine(slot, line); options.onLine?.(line, stream); } });
-            status = result.cancelled ? 'cancelled' : result.code === 0 && !result.timedOut ? 'done' : 'error';
+            status = result.cancelled ? 'cancelled' : 'done';
+            if (result.code !== 0 || result.timedOut) slot.lastLine = redact(`Kiểm tra chưa hoàn tất: ${result.stderr || result.stdout}`.slice(-500));
             return result;
           } finally { this.releaseWorker(slot, status); }
           };
-          if (!metadata || !this.cache) return load(command, options);
-          const cached = await this.cache.query(commandCacheKey(command), async () => {
+          if (!metadata) return load(command, options);
+          const requestKey = cacheKey(command);
+          const priorRequest = scanRequests.get(requestKey); if (priorRequest) return priorRequest;
+          const request = (async () => {
+          if (!this.cache) return load(command, options);
+          const valid = (value: unknown) => {
+            try {
+              const r = value as Awaited<ReturnType<Runner>>;
+              if (unavailableMetadata(r)) return true;
+              if (r.code !== 0 || r.cancelled || r.timedOut) return false;
+              if (command[3] === 'dist-tags.latest') { parseNpmLatest(r.stdout); return true; }
+              const input = JSON.parse(r.stdout); const values = Array.isArray(input) ? input.flat(Infinity) : [input];
+              return values.every(v => typeof v === 'string' && /^v?\d+\.\d+/.test(v));
+            } catch { return false; }
+          };
+          const cached = await this.cache.query(requestKey, async () => {
             const r = await load(command, options);
             if (r.cancelled || signal.aborted) throw new Error('Đã hủy.');
+            if (unavailableMetadata(r)) return { ...r, stdout: redact(r.stdout), stderr: redact(r.stderr) };
             if (r.code !== 0 || r.timedOut) throw new Error(r.timedOut ? `metadata query timeout: ${r.stderr || r.stdout}` : r.stderr || r.stdout || 'metadata query failed');
-            const input: unknown = JSON.parse(r.stdout);
-            const values = Array.isArray(input) ? input.flat(Infinity) : [input];
-            if (!values.length || !values.every(v => typeof v === 'string' && /^v?\d+\.\d+/.test(v))) throw new Error('Metadata version không hợp lệ.');
+            if (command[3] === 'dist-tags.latest') {
+              try { parseNpmLatest(r.stdout); } catch (error) {
+                if (error instanceof UpdateUnavailable) return { ...r, code: 1, stderr: 'ENOVERSIONS: Registry không cung cấp release.' };
+                throw error;
+              }
+            }
+            if (!valid(r)) throw new Error('Metadata version không hợp lệ.');
             return r;
           }, { ttlSeconds: this.config.cacheTtlSeconds, fallback: this.config.cacheFallback, force, signal,
-            validate: value => {
-              try { const r = value as { code: number; stdout: string }; const input = JSON.parse(r.stdout); const values = Array.isArray(input) ? input.flat(Infinity) : [input]; return r.code === 0 && values.length > 0 && values.every(v => typeof v === 'string' && /^v?\d+\.\d+/.test(v)); } catch { return false; }
-            } });
+            validate: valid });
           const prior = this.metadata.get(key);
           if (!prior || cached.info.source === 'stale' || prior.source !== 'stale') this.metadata.set(key, cached.info);
           if (cached.info.source !== 'live') this.write('cache', `${key}: ${cached.info.source} · checked ${cached.info.checkedAt}${cached.info.reason ? ` · ${cached.info.reason}` : ''}`);
           return cached.value;
+          })();
+          scanRequests.set(requestKey, request); return request;
         };
         const cachedJson = async (url: string, requestSignal: AbortSignal): Promise<unknown> => {
           const getJson = this.options.json ?? fetchJson;
-          if (!this.cache) return getJson(url, requestSignal);
-          const result = await this.cache.query(url, () => getJson(url, requestSignal), { ttlSeconds: this.config.cacheTtlSeconds, fallback: this.config.cacheFallback, force, signal,
+          const load = async () => {
+            const slot = await this.acquireWorker('metadata', `Metadata ${new URL(url).hostname}`, 'checking', requestSignal);
+            if (!slot) throw new Error('Đã hủy kiểm tra metadata.');
+            const task = new AbortController(); this.taskControllers.set(slot.id, task);
+            const combined = AbortSignal.any([signal, requestSignal, task.signal, AbortSignal.timeout(this.config.scanTimeoutSeconds * 1000)]);
+            try { return await getJson(url, combined); }
+            finally { this.releaseWorker(slot, combined.aborted ? 'cancelled' : 'done'); }
+          };
+          if (!this.cache) return load();
+          const result = await this.cache.query(url, load, { ttlSeconds: this.config.cacheTtlSeconds, fallback: this.config.cacheFallback, force, signal,
             validate: value => {
               if (!value || typeof value !== 'object') return false;
               const data = value as { version?: unknown; versions?: unknown; releases?: unknown };
@@ -509,7 +553,7 @@ export class Engine extends EventEmitter {
         }
         const tools = await discover({ config: { ...this.config, workers: this.state.workers }, run: trackedScan, signal, find: this.options.find,
           json: cachedJson,
-          progress: tools => this.publish({ tools: this.decorate(tools) }), log: (tool, message) => this.write(tool, message) });
+          progress: tools => { this.pendingScanTools = tools; this.streamChanged(); }, log: (tool, message) => this.write(tool, message) });
         if (phpIssue) tools.push(phpIssue);
         this.publish({ tools: this.decorate(tools), message: signal.aborted ? 'Đã hủy quét. Nhấn R để quét lại.' : 'Quét xong • Enter xem chi tiết • U cập nhật • H lịch sử.' });
         if (tools.some(tool => tool.id === 'php' && tool.status === 'missing')) this.message('PHP đã ghim không tồn tại. S → P để cấu hình lại; không tự đổi sang PHP khác.');
@@ -541,9 +585,12 @@ export class Engine extends EventEmitter {
         let releaseResource: (() => void) | undefined;
         let tx: Transaction | undefined;
         const step = (phase: Step, detail: string) => {
+          const stage = phase === 'preflight' ? 'checking' : phase === 'verify' ? 'verifying' : phase;
+          const changed = slot.stage !== stage;
           if (tx && (tx.step !== phase || !tx.events.length)) this.journal.step(tx, phase, detail);
-          slot.stage = phase === 'preflight' ? 'checking' : phase === 'verify' ? 'verifying' : phase;
-          slot.lastLine = redact(detail); slot.progress = undefined; this.write(t.id, `[${phase}] ${detail}`); this.checkpoint();
+          slot.stage = stage;
+          slot.lastLine = redact(detail); slot.progress = undefined; this.write(t.id, `[${phase}] ${detail}`);
+          if (changed) { this.publish(); this.checkpoint(); } else this.streamChanged();
         };
         try {
           if (t.repair) {
@@ -659,6 +706,11 @@ export class Engine extends EventEmitter {
           if (!after) throw new Error('Không đọc được phiên bản sau cập nhật. Xem log và quét lại.');
           t.current = after;
           const target = t.target ?? t.latest;
+          if (noWingetUpgrade) {
+            t.status = 'unavailable'; t.selected = false; t.update = undefined; t.unrestrictedUpdate = undefined; t.target = undefined;
+            t.detail = 'Cập nhật không khả dụng: WinGet không có bản nâng cấp phù hợp với bản cài này.';
+            t.sourceStatus = t.status; t.sourceDetail = t.detail; this.write(t.id, t.detail); if (tx) this.journal.finish(tx, 'complete'); return;
+          }
           if (t.action === 'rollback' && after !== target) throw new Error(`Rollback chưa khớp phiên bản đích ${target}; hiện tại ${after}.`);
           if (target !== '—' && compare(after, target) === 'outdated')
             throw new Error(`Updater kết thúc nhưng PATH vẫn chạy ${after}, bản mong đợi ${target}. Kiểm tra bản cài trùng hoặc mở terminal mới.`);
@@ -676,7 +728,6 @@ export class Engine extends EventEmitter {
           slot.lastLine = t.detail;
           this.releaseWorker(slot, t.status === 'error' ? 'error' : t.status === 'cancelled' ? 'cancelled' : 'done');
           this.publish({ completed: this.state.completed + 1 });
-          this.log.summary(this.state.tools, 'updating');
           this.checkpoint();
         }
       };
@@ -709,7 +760,7 @@ export class Engine extends EventEmitter {
     this.dispatch.paused = false; this.dispatch.changed(); this.emit('worker-free');
     this.publish({ message: 'Đang dừng tiến trình…' });
   }
-  async close(): Promise<void> { this.closing = true; this.cancel(); await this.operation; this.log.summary(this.state.tools, 'closed'); this.log.close(); }
+  async close(): Promise<void> { this.closing = true; this.cancel(); await this.operation; this.publish(); this.log.summary(this.state.tools, 'closed'); this.log.close(); }
 }
 
 export function demoTools(): Tool[] {

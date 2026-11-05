@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, realpathSync, readFileSync } from 'node:fs';
 import { delimiter, join, resolve, sep } from 'node:path';
 import semver from 'semver';
 import type { Command, Config, Runner, Tool } from './types.js';
@@ -6,6 +6,7 @@ import { pool } from './pool.js';
 import { discoverProviders, fetchJson, type JsonFetcher } from './providers.js';
 import { discoverPhp } from './php.js';
 import { isApplicationPackage } from './application.js';
+import { UpdateUnavailable, checkFailure, localNpmSource, parseNpmLatest, type NpmInstallation } from './update-availability.js';
 
 interface Builtin { id: string; name: string; npm?: string; winget?: string; native?: Command }
 export const builtins: Builtin[] = [
@@ -81,16 +82,37 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
     log(tool, `${command.join(' ')} → hoàn tất`);
     return r.stdout;
   };
-  const npmPackages: Record<string, { version?: string }> = {};
+  const npmPackages: Record<string, NpmInstallation> = {};
   let npmPrefix = '';
   let winget = new Map<string, { current: string; latest: string }>();
   await Promise.all([
     (async () => {
       if (!find('npm')) return;
       try {
-        const [list, prefix] = await Promise.all([exec('scan', ['npm', 'list', '-g', '--depth=0', '--json']), exec('scan', ['npm', 'prefix', '-g'])]);
-        Object.assign(npmPackages, JSON.parse(list).dependencies ?? {});
-        npmPrefix = prefix.trim();
+        const [inventory, prefix] = await Promise.allSettled([
+          ctx.run(['npm', 'list', '-g', '--depth=0', '--json'], { signal, timeoutMs: config.scanTimeoutSeconds * 1000 }),
+          exec('scan', ['npm', 'prefix', '-g']),
+        ]);
+        if (prefix.status === 'fulfilled') npmPrefix = prefix.value.trim();
+        else log('scan', `Chưa đọc được npm prefix: ${prefix.reason}`);
+        if (inventory.status === 'rejected') throw inventory.reason;
+        const result = inventory.value;
+        if (result.cancelled || signal.aborted) return;
+        if (result.timedOut) throw new Error('npm inventory timeout.');
+        const parsed = JSON.parse(result.stdout);
+        if (!parsed.dependencies || typeof parsed.dependencies !== 'object' || Array.isArray(parsed.dependencies)) {
+          if (result.code !== 0) throw new Error(result.stderr || 'Không đọc được npm inventory.');
+        } else for (const [name, pkg] of Object.entries(parsed.dependencies)) {
+          if (pkg && typeof pkg === 'object' && !Array.isArray(pkg)) npmPackages[name] = pkg as NpmInstallation;
+        }
+        if (result.code !== 0) log('scan', 'npm list có cảnh báo dependency; vẫn giữ những gói đọc được từ inventory.');
+        if (npmPrefix) for (const [name, pkg] of Object.entries(npmPackages)) {
+          if (!/^(?:@[a-z0-9_.-]+\/)?[a-z0-9_.-]+$/i.test(name)) continue;
+          try {
+            const metadata = JSON.parse(readFileSync(join(npmPrefix, 'node_modules', name, 'package.json'), 'utf8')) as NpmInstallation;
+            if (metadata.private) pkg.private = true;
+          } catch { /* Inventory remains usable when package metadata cannot be read. */ }
+        }
       } catch (e) { log('scan', `Không thể đọc npm global: ${String(e)}`); }
     })(),
     (async () => {
@@ -103,12 +125,7 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
   const consumed = new Set<string>();
   const latestCache = new Map<string, Promise<string>>();
   const npmLatest = (name: string): Promise<string> => {
-    if (!latestCache.has(name)) latestCache.set(name, exec(name, ['npm', 'view', name, 'dist-tags.latest', '--json']).then(s => {
-      const parsed: unknown = JSON.parse(s);
-      const v = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
-      if (typeof v !== 'string' || !version(v)) throw new Error('Registry trả phiên bản không hợp lệ.');
-      return v.replace(/^v/, '');
-    }));
+    if (!latestCache.has(name)) latestCache.set(name, exec(name, ['npm', 'view', name, 'dist-tags.latest', '--json']).then(parseNpmLatest));
     return latestCache.get(name)!;
   };
   const npmVersions = async (name: string, id: string): Promise<string[] | undefined> => {
@@ -133,6 +150,8 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
         const ownsNpm = Boolean(b.npm && npmPackages[b.npm] && npmPrefix && [path, real].some(p => p.toLowerCase().startsWith((npmPrefix + sep).toLowerCase())));
         if (ownsNpm && b.npm) {
           consumed.add(b.npm); t.manager = 'npm'; t.resource = 'npm';
+          const source = localNpmSource(npmPackages[b.npm]);
+          if (source) { checkFailure(t, new UpdateUnavailable(source)); emit(); return; }
           if (config.ignoredNpm.includes(b.npm)) {
             t.status = 'managed'; t.detail = 'Gói nằm trong ignoredNpm.'; emit(); return;
           }
@@ -187,7 +206,7 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
             } catch (e) { log(t.id, `Không đọc được manifest Antigravity: ${String(e)}`); }
           }
         } else { t.status = 'managed'; t.detail = 'Chưa xác định nguồn cài; có thể khai báo customTools.'; }
-      } catch (e) { t.status = 'error'; t.detail = String(e); log(t.id, t.detail); }
+      } catch (e) { checkFailure(t, e, signal.aborted); log(t.id, t.detail); }
       t.selected = t.status === 'outdated' || t.status === 'ready'; emit();
     });
   }
@@ -199,12 +218,14 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
       // Avoid a second npm row for a disabled built-in installed via npm.
       if (builtins.some(b => b.npm === name && config.disabledTools.includes(b.id))) continue;
       const t: Tool = { id: `npm:${name}`, name, packageName: name, group: 'NPM', current: installed.version ?? '?', latest: '—', manager: 'npm', status: 'checking', detail: name, selected: false, update: ['npm', 'install', '-g', `${name}@latest`], pinTemplate: ['npm', 'install', '-g', `${name}@{version}`], resource: 'npm' };
+      const source = localNpmSource(installed); if (source) checkFailure(t, new UpdateUnavailable(source));
+      else if (!npmPrefix) checkFailure(t, new Error('Chưa xác định được npm global prefix để kiểm tra nguồn cài.'));
       tools.push(t);
     }
     emit();
-    await pool(tools.filter(t => t.group === 'NPM'), config.workers, () => undefined, async t => {
+    await pool(tools.filter(t => t.group === 'NPM' && t.status === 'checking'), config.workers, () => undefined, async t => {
       try { t.latest = await npmLatest(t.name); t.availableVersions = await npmVersions(t.name, t.id); t.status = compare(t.current, t.latest); t.selected = t.status === 'outdated'; }
-      catch (e) { t.status = 'error'; t.detail = String(e); log(t.id, t.detail); }
+      catch (e) { checkFailure(t, e, signal.aborted); log(t.id, t.detail); }
       emit();
     }, signal);
   }
@@ -222,10 +243,10 @@ export async function discover(ctx: DiscoveryContext): Promise<Tool[]> {
     if (signal.aborted) break;
     try {
       t.current = version(await exec(t.id, t.versionCommand!)) || '?';
-      if (custom.latestCommand) { t.latest = version(await exec(t.id, custom.latestCommand)) || '—'; t.status = compare(t.current, t.latest === '—' ? '' : t.latest); }
+      if (custom.latestCommand) { t.latest = version(await exec(t.id, custom.latestCommand)) || '—'; if (t.latest === '—') throw new UpdateUnavailable('Lệnh kiểm tra không cung cấp bản cập nhật.'); t.status = compare(t.current, t.latest); }
       else t.status = 'ready';
       t.detail = 'Lệnh tùy chỉnh từ cấu hình.'; t.selected = t.status === 'ready' || t.status === 'outdated';
-    } catch (e) { t.status = 'error'; t.detail = String(e); }
+    } catch (e) { checkFailure(t, e, signal.aborted); }
     emit();
   }
   if (!signal.aborted && !config.disabledTools.includes('php')) {

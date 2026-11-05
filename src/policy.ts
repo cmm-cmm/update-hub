@@ -21,6 +21,7 @@ export function updateLevel(policy: ToolPolicy, php = false): 'patch' | 'minor' 
 export function applyPolicy(tool: Tool, policy: ToolPolicy): Tool {
   const t = { ...tool, unrestrictedUpdate: tool.unrestrictedUpdate ?? tool.update, sourceDetail: tool.sourceDetail ?? tool.detail, sourceStatus: tool.sourceStatus ?? tool.status };
   t.update = t.unrestrictedUpdate; t.detail = t.sourceDetail; t.priority = policy.priority ?? 0; t.status = t.sourceStatus;
+  if (['unavailable', 'check-failed'].includes(t.status)) { t.update = undefined; t.selected = false; return t; }
   if (!t.update || ['checking', 'missing', 'managed'].includes(t.status)) return t;
   const ignored = policy.ignoredVersions ?? [];
   const versions = (t.availableVersions ?? [t.latest]).filter(v => semver.valid(v) || numericVersion(v));

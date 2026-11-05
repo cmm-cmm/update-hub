@@ -1,9 +1,10 @@
 import type { Command, Config, ProviderId, Runner, Tool, RunOptions } from './types.js';
 import { pool } from './pool.js';
 import semver from 'semver';
-import { isApplicationPackage } from './application.js';
+import { isApplicationPackage, applicationVersion } from './application.js';
+import { UpdateUnavailable, checkFailure, localNpmSource, parseNpmLatest, type NpmInstallation } from './update-availability.js';
 
-export interface InstalledPackage { name: string; version: string; command?: string; managed?: string; kind?: 'formula' | 'cask'; versions?: string[] }
+export interface InstalledPackage { name: string; version: string; command?: string; managed?: string; unavailable?: string; kind?: 'formula' | 'cask'; versions?: string[] }
 export const inventoryCommands: Record<ProviderId, Command> = {
   pnpm: ['pnpm', 'list', '-g', '--depth=0', '--json'], pipx: ['pipx', 'list', '--json'],
   uv: ['uv', 'tool', 'list'], dotnet: ['dotnet', 'tool', 'list', '--global'],
@@ -15,8 +16,9 @@ export function parseInventory(provider: ProviderId, output: string): InstalledP
     const input = JSON.parse(output);
     const roots = Array.isArray(input) ? input : [input];
     return roots.flatMap(root => Object.entries(root.dependencies ?? {}).flatMap(([name, v]) => {
-      const value = v as { version?: string };
-      return typeof value.version === 'string' ? [{ name, version: value.version }] : [];
+      if (!v || typeof v !== 'object') return [];
+      const value = v as NpmInstallation;
+      return typeof value.version === 'string' ? [{ name, version: value.version, unavailable: localNpmSource(value) }] : [];
     }));
   }
   if (provider === 'pipx') {
@@ -63,7 +65,7 @@ export function providerUpdate(provider: ProviderId, pkg: InstalledPackage): { u
 export const isPnpmSelf = (name: string) => name === 'pnpm' || name === '@pnpm/exe';
 export type JsonFetcher = (url: string, signal: AbortSignal) => Promise<unknown>;
 export const fetchJson: JsonFetcher = async (url, signal) => {
-  const response = await fetch(url, { signal, headers: { 'User-Agent': 'CLI-Update-Hub/3.0 (local CLI updater)', Accept: 'application/json' } });
+  const response = await fetch(url, { signal, headers: { 'User-Agent': `CLI-Update-Hub/${applicationVersion} (local CLI updater)`, Accept: 'application/json' } });
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
   return response.json();
 };
@@ -112,7 +114,8 @@ export async function discoverProviders(ctx: ProviderContext): Promise<Tool[]> {
         if (provider === 'pnpm' && isPnpmSelf(pkg.name)) {
           tool.inventory = undefined; tool.command = 'pnpm'; tool.path = ctx.find('pnpm'); tool.versionCommand = ['pnpm', '--version'];
         }
-        tools.push(tool); if (!pkg.managed) jobs.push(tool);
+        if (pkg.unavailable) checkFailure(tool, new UpdateUnavailable(pkg.unavailable));
+        tools.push(tool); if (!pkg.managed && !pkg.unavailable) jobs.push(tool);
       }
       emit();
       // Registry reads within a provider are bounded too; update writes use resource locks.
@@ -125,26 +128,26 @@ export async function discoverProviders(ctx: ProviderContext): Promise<Tool[]> {
               tool.current = actual;
             }
             const packageName = isPnpmSelf(tool.name) ? 'pnpm' : tool.name;
-            const input = JSON.parse(await execute(['pnpm', 'view', packageName, 'dist-tags.latest', '--json']));
-            tool.latest = typeof input === 'string' ? input : Array.isArray(input) ? input[0] : '—';
+            tool.latest = parseNpmLatest(await execute(['pnpm', 'view', packageName, 'dist-tags.latest', '--json']));
             const policy = ctx.config.policies[tool.id];
-            if (ctx.config.sameMajor || policy?.sameMajor || policy?.ignoredVersions?.length) {
+            if (ctx.config.updateLevel || ctx.config.sameMajor || policy?.level || policy?.range || policy?.sameMinor || policy?.sameMajor || policy?.ignoredVersions?.length) {
               const all = JSON.parse(await execute(['pnpm', 'view', packageName, 'versions', '--json']));
               tool.availableVersions = Array.isArray(all) ? all : [all];
             }
           } else {
             const url = registryUrl(provider, tool.name);
             if (url) {
-              const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.config.scanTimeoutSeconds * 1000)]);
-              const versions = parseRegistry(provider, await (ctx.json ?? fetchJson)(url, signal));
-              tool.latest = versions[0] ?? '—';
+              const getJson = ctx.json ?? ((url: string, signal: AbortSignal) => fetchJson(url, AbortSignal.any([signal, AbortSignal.timeout(ctx.config.scanTimeoutSeconds * 1000)])));
+              const versions = parseRegistry(provider, await getJson(url, ctx.signal));
+              if (!versions.length) throw new UpdateUnavailable('Nguồn cài không có release được hỗ trợ.');
+              tool.latest = versions[0];
               const policy = ctx.config.policies[tool.id];
                 tool.availableVersions = ctx.config.updateLevel || ctx.config.sameMajor || policy?.level || policy?.range || policy?.sameMinor || policy?.sameMajor || policy?.ignoredVersions?.length ? versions : versions.slice(0, 1);
             }
           }
           tool.status = !semver.valid(tool.current) || !semver.valid(tool.latest) ? 'ready' : semver.lt(tool.current, tool.latest) ? 'outdated' : 'current';
           tool.selected = tool.status === 'outdated' || tool.status === 'ready';
-        } catch (e) { tool.status = ctx.signal.aborted ? 'cancelled' : 'error'; tool.detail = String(e); ctx.log(tool.id, tool.detail); }
+        } catch (e) { checkFailure(tool, e, ctx.signal.aborted); ctx.log(tool.id, tool.detail); }
         emit();
       }, ctx.signal);
     } catch (e) { ctx.log(provider, `Không thể đọc ${provider}: ${String(e)}`); }

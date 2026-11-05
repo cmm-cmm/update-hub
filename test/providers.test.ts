@@ -39,11 +39,11 @@ test('registry metadata excludes yanked Cargo and prerelease NuGet releases', ()
   assert.deepEqual(parseRegistry('cargo', { versions: [{ num: '2.0.0', yanked: true }, { num: '1.0.0', yanked: false }] }), ['1.0.0']);
   assert.deepEqual(parseRegistry('dotnet', { versions: ['2.0.0-beta.1', '1.1.0', '1.0.0'] }), ['1.1.0', '1.0.0']);
 });
-test('registry errors leave an installed tool visible with error details and no auto-selection', async () => {
+test('registry outages leave an installed tool visible as check-failed without an updater or update error', async () => {
   const config = freshConfig(); config.providers = ['uv'];
   const tools = await discoverProviders({ config, find: n => n === 'uv' ? '/uv' : undefined, signal: new AbortController().signal,
     run: async () => ({ code: 0, stdout: inventory.uv, stderr: '', cancelled: false, timedOut: false }), json: async () => { throw new Error('HTTP 503'); }, log: () => {}, progress: () => {} });
-  assert.equal(tools[0].status, 'error'); assert.equal(tools[0].selected, false); assert.match(tools[0].detail, /503/);
+  assert.equal(tools[0].status, 'check-failed'); assert.equal(tools[0].selected, false); assert.equal(tools[0].update, undefined); assert.match(tools[0].detail, /503/);
 });
 test('pnpm discovery excludes updatehub before metadata queries and incremental results', async () => {
   const config = freshConfig(); config.providers = ['pnpm']; const snapshots: string[][] = [];

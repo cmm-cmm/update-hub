@@ -301,7 +301,7 @@ export function InfoView({ width, height, engine, tool, onBack, onDetails, onQui
   const policy = tool ? policyFor(engine.config, tool.id) : undefined;
   const command = (cmd?: Tool['update']) => cmd ? redact(displayCommand(cmd)) : '—';
   const installed = engine.state.tools.filter(t => t.status !== 'missing').length;
-  const statusColor = tool?.status === 'error' ? palette.red : ['held', 'outdated', 'cancelled'].includes(tool?.status ?? '') ? yellow : ['checking', 'updating', 'ready'].includes(tool?.status ?? '') ? cyan : palette.green;
+  const statusColor = tool?.status === 'error' ? palette.red : tool?.status === 'unavailable' ? muted : ['held', 'outdated', 'cancelled', 'check-failed'].includes(tool?.status ?? '') ? yellow : ['checking', 'updating', 'ready'].includes(tool?.status ?? '') ? cyan : palette.green;
   const sections: { heading: string; text: string }[][] = [
     [
       { heading: '01 / INSTALLATION', text: tool ? `Source: ${tool.manager} / ${tool.group}\nPATH: ${tool.path ?? 'Package-manager inventory'}\nID: ${tool.id}\nStatus: ${tool.status}\n${tool.detail}` : 'Chọn một công cụ trong danh sách để xem thông tin.' },
